@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulación Epidémica SIR · Dashboard Futurista</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Barra Lateral Minimalista -->
+    <aside class="sidebar" aria-label="Navegación principal">
+      <div class="brand-mark" title="Modelo SIR · Autómata Celular">
+        <span>SIR</span>
+      </div>
+      <nav class="side-nav">
+        <a href="#sec-mapa" class="nav-btn active" title="Mapa y Simulación">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+        </a>
+        <a href="#sec-estudios" class="nav-btn" title="Configuraciones de Estudio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z" />
+            <path d="M3 12l9 4.5 9-4.5" />
+            <path d="M3 17l9 4.5 9-4.5" />
+          </svg>
+        </a>
+        <a href="#sec-evolucion" class="nav-btn" title="Evolución en Tiempo Real">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 17l6-6 4 4 8-8" />
+            <path d="M17 7h4v4" />
+          </svg>
+        </a>
+        <a href="#sec-comparativa" class="nav-btn" title="Comparativa de Estudios">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 20V10" />
+            <path d="M12 20V4" />
+            <path d="M20 20v-7" />
+          </svg>
+        </a>
+      </nav>
+    </aside>
+
+    <!-- Contenido Principal de 12 Columnas -->
+    <div class="main-area">
+      <header class="glass-card topbar">
+        <div class="topbar-titles">
+          <h1>Simulación Epidémica SIR · Autómata Celular 10×10</h1>
+          <p class="subtitle">Tiempo real por generación · Transición 0.5s · Edición directa en el mapa</p>
+        </div>
+        <div class="topbar-actions">
+          <span id="anim-indicator" class="status-pill pill-idle">En espera · Gen 0</span>
+          <span id="backend-status" class="status-pill pill-online">Motor listo</span>
+        </div>
+      </header>
+
+      <main class="bento-grid">
+        <!-- Fila de Métricas en Tiempo Real (4 tarjetas de 3 columnas) -->
+        <section class="glass-card stat-card stat-gen">
+          <span class="stat-label">Generación Actual</span>
+          <div id="gen-display" class="stat-value">0</div>
+          <span id="rt-tick-info" class="stat-sub">Tiempo real: 500 ms / gen</span>
+        </section>
+
+        <section class="glass-card stat-card stat-s">
+          <span class="stat-label">Susceptibles (S)</span>
+          <div id="s-display" class="stat-value">90</div>
+          <span class="stat-sub">Estado 0 · Vecindad Moore</span>
+        </section>
+
+        <section class="glass-card stat-card stat-i">
+          <span class="stat-label">Infectados (I)</span>
+          <div id="i-display" class="stat-value">10</div>
+          <span class="stat-sub">Estado 1 · Duración 2 gens</span>
+        </section>
+
+        <section class="glass-card stat-card stat-r">
+          <span class="stat-label">Recuperados (R)</span>
+          <div id="r-display" class="stat-value">0</div>
+          <span class="stat-sub">Estado 2 · Inmune</span>
+        </section>
+
+        <!-- Columna Izquierda (5 cols): Configuraciones de Estudio y Parámetros -->
+        <section id="sec-estudios" class="glass-card panel-card col-5">
+          <h2>Configuraciones de Estudio</h2>
+
+          <span class="field-caption">Estudios interesantes preconfigurados:</span>
+          <div id="study-list" class="study-list">
+            <button type="button" class="study-item active" data-study="exp1">
+              <strong>Estudio 1 · Umbral 2 (Aleatoria)</strong>
+              <span>10 I dispersos · Propagación rápida en focos cercanos</span>
+            </button>
+            <button type="button" class="study-item" data-study="exp2">
+              <strong>Estudio 2 · Umbral 3 (Aleatoria)</strong>
+              <span>10 I dispersos · Freno por mayor exigencia de contagio</span>
+            </button>
+            <button type="button" class="study-item" data-study="exp3_centro_u2">
+              <strong>Estudio 3a · Clúster Central (Umbral 2)</strong>
+              <span>10 I agrupados al centro · Expansión concéntrica</span>
+            </button>
+            <button type="button" class="study-item" data-study="exp3_centro_u3">
+              <strong>Estudio 3b · Clúster Central (Umbral 3)</strong>
+              <span>10 I agrupados al centro · Contención rápida por núcleo</span>
+            </button>
+            <button type="button" class="study-item" data-study="exp3_esquina_u2">
+              <strong>Estudio 4 · Clúster en Esquina (Umbral 2)</strong>
+              <span>10 I en (0,0) · Fuerte efecto de borde absorbente</span>
+            </button>
+            <button type="button" class="study-item" data-study="inmunidad_previa">
+              <strong>Estudio 5 · Inmunidad Previa (15 R)</strong>
+              <span>Escenario con barrera inmune inicial en la comunidad</span>
+            </button>
+          </div>
+
+          <form id="config-form" class="form-grid">
+            <label class="field">
+              <span>Umbral de Infección (Moore)</span>
+              <select id="umbral-select">
+                <option value="2" selected>2 vecinos infectados</option>
+                <option value="3">3 vecinos infectados</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Distribución Inicial</span>
+              <select id="distribucion-select">
+                <option value="aleatoria" selected>Aleatoria (dispersa)</option>
+                <option value="cluster">Agrupada (clúster)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Posición del Clúster</span>
+              <select id="cluster-pos-select">
+                <option value="centro" selected>Centro</option>
+                <option value="esquina">Esquina (0, 0)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Infectados Iniciales</span>
+              <input type="number" id="infectados-input" min="1" max="100" value="10" />
+            </label>
+
+            <label class="field">
+              <span>Semilla (vacío = aleatoria)</span>
+              <input type="number" id="semilla-input" value="42" />
+            </label>
+
+            <button type="submit" class="btn-pill btn-apply">Aplicar Configuración</button>
+          </form>
+
+          <div class="mini-actions">
+            <button type="button" id="btn-paso" class="btn-pill btn-ghost">+1 Generación</button>
+            <button type="button" id="btn-lote15" class="btn-pill btn-ghost">Ir a Gen 15</button>
+          </div>
+
+          <div class="batch-box">
+            <h3>Comparar Estudios en el Sistema</h3>
+            <div class="batch-row">
+              <input type="number" id="gens-prueba-input" min="1" max="50" value="15" aria-label="Generaciones" />
+              <button type="button" id="btn-correr-pruebas" class="btn-pill btn-apply">Ejecutar Comparativa</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Columna Derecha (7 cols): Mapa de Cuadros 10x10 Editable y Controles Junto al Mapa -->
+        <section id="sec-mapa" class="glass-card panel-card col-7">
+          <div class="panel-header-row">
+            <h2>Mapa de Cuadros (10×10) en Tiempo Real</h2>
+            <span id="live-gen-tag" class="live-badge">Gen 0 · Listo</span>
+          </div>
+
+          <!-- Pincel para cambiar estados en el mapa -->
+          <div class="map-editor-bar">
+            <div class="brush-group">
+              <span class="editor-label">Estado al pintar:</span>
+              <button type="button" class="btn-brush active-brush brush-s" data-brush="0">S · Susceptible</button>
+              <button type="button" class="btn-brush brush-i" data-brush="1">I · Infectado</button>
+              <button type="button" class="btn-brush brush-r" data-brush="2">R · Recuperado</button>
+            </div>
+            <div class="editor-actions">
+              <label class="custom-check">
+                <input type="checkbox" id="reset-clock-check" checked />
+                <span class="check-circle"></span>
+                <span>Fijar como Gen 0</span>
+              </label>
+              <button type="button" id="btn-limpiar-s" class="btn-mini">Todo S (0)</button>
+            </div>
+          </div>
+
+          <div class="grid-stage">
+            <div>
+              <div class="quick-gens">
+                <span>Saltar a:</span>
+                <button type="button" class="btn-mini" data-jump="0">Gen 0</button>
+                <button type="button" class="btn-mini" data-jump="5">Gen 5</button>
+                <button type="button" class="btn-mini" data-jump="15">Gen 15</button>
+              </div>
+              <div id="grid-10x10" class="grid-10x10" aria-label="Mapa de cuadros 10 por 10 editable"></div>
+              <p class="grid-hint">Clic o arrastra sobre cualquier cuadro para cambiar su estado (S / I / R) al instante.</p>
+            </div>
+
+            <!-- Panel lateral junto al mapa: Iniciar, Pausar/Continuar, Reiniciar + Leyenda -->
+            <aside class="map-side-controls">
+              <div class="sim-action-stack">
+                <h3>Control en Tiempo Real</h3>
+                <button type="button" id="btn-iniciar-sim" class="btn-pill btn-start btn-full">Iniciar Simulación</button>
+                <button type="button" id="btn-pausar-continuar" class="btn-pill btn-pause btn-full">Pausar / Continuar</button>
+                <button type="button" id="btn-reiniciar-sim" class="btn-pill btn-reset btn-full">Reiniciar</button>
+              </div>
+
+              <div class="legend-box">
+                <h3>Estados y Reglas</h3>
+                <div class="legend-row">
+                  <span class="swatch swatch-s"></span>
+                  <span class="state-tag tag-s">S (0)</span>
+                  <span>Susceptible</span>
+                </div>
+                <div class="legend-row">
+                  <span class="swatch swatch-i"></span>
+                  <span class="state-tag tag-i">I (1)</span>
+                  <span>Infectado (2 gens.)</span>
+                </div>
+                <div class="legend-row">
+                  <span class="swatch swatch-r"></span>
+                  <span class="state-tag tag-r">R (2)</span>
+                  <span>Recuperado / Inmune</span>
+                </div>
+                <ul class="rules-list">
+                  <li><strong>Tiempo real:</strong> 0.5s (500 ms) por generación.</li>
+                  <li><strong>Vecindad Moore:</strong> 8 vecinos; bordes absorbentes.</li>
+                  <li><strong>Contagio:</strong> S &rarr; I si vecinos I &ge; Umbral.</li>
+                  <li><strong>Recuperación:</strong> I pasa a R tras 2 generaciones.</li>
+                </ul>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Evolución en Tiempo Real (12 cols) -->
+        <section id="sec-evolucion" class="glass-card panel-card col-12">
+          <div class="panel-header-row">
+            <h2>Evolución por Generación en Tiempo Real (S, I, R)</h2>
+            <span class="muted-note">Curvas con resplandor neón y registro generación a generación</span>
+          </div>
+          <canvas id="sir-chart" width="960" height="220"></canvas>
+          <div class="table-wrapper">
+            <table id="history-table">
+              <thead>
+                <tr>
+                  <th>Gen</th>
+                  <th>Susceptibles (S)</th>
+                  <th>Infectados (I)</th>
+                  <th>Recuperados (R)</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Comparativa de Configuraciones de Estudio mediante Gráficas Visuales (12 cols) -->
+        <section id="sec-comparativa" class="glass-card panel-card col-12">
+          <div class="panel-header-row">
+            <h2>Comparativa de Configuraciones de Estudio</h2>
+            <span id="comparison-meta" class="muted-note">Haz clic en "Ejecutar Comparativa" para evaluar los escenarios</span>
+          </div>
+
+          <!-- Gráficos visuales comparativos -->
+          <div class="comparison-charts-grid">
+            <div class="subchart-card">
+              <div class="subchart-header">
+                <h3>Pico Máximo de Infectados (I) por Estudio</h3>
+                <span class="muted-note">Mayor intensidad y resplandor en el pico</span>
+              </div>
+              <canvas id="comp-peak-chart" width="460" height="210"></canvas>
+            </div>
+
+            <div class="subchart-card">
+              <div class="subchart-header">
+                <h3>Distribución Final de Población (S · I · R)</h3>
+                <span class="muted-note">Composición acumulada al cierre del estudio</span>
+              </div>
+              <canvas id="comp-stacked-chart" width="460" height="210"></canvas>
+            </div>
+          </div>
+
+          <div class="table-wrapper">
+            <table id="comparison-table">
+              <thead>
+                <tr>
+                  <th>Configuración</th>
+                  <th>Umbral</th>
+                  <th>Distribución</th>
+                  <th>Pico I (Gen)</th>
+                  <th>S Final</th>
+                  <th>I Final</th>
+                  <th>R Final</th>
+                  <th>Visor</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td colspan="8" class="empty-row">Aún no se ha ejecutado la comparativa.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
