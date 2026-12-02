@@ -1,14 +1,14 @@
-"""
-Punto de entrada directo de la aplicación de simulación SIR.
-Ejecuta `python app.py` para iniciar el sistema y abrir la interfaz en tu navegador.
-"""
+from __future__ import annotations
 
-import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "backend"))
+RAIZ = Path(__file__).resolve().parent
+if str(RAIZ) not in sys.path:
+    sys.path.insert(0, str(RAIZ))
 
-from servidor import iniciar_app
+from backend.servidor import iniciar_app  # noqa: E402
+
 
 if __name__ == "__main__":
-    iniciar_app()
+    iniciar_app(host="127.0.0.1", port=8000, abrir_navegador=True)

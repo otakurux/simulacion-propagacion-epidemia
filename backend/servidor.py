@@ -1,282 +1,250 @@
-"""
-Aplicación única de simulación SIR (Caso de Estudio 1).
-Al ejecutar `python app.py`:
-1. Inicia el servidor local en un puerto disponible (por defecto 8000).
-2. Abre automáticamente el navegador en la aplicación web.
-3. Permite ejecutar animaciones de 0.5s por generación, elegir configuraciones de estudio,
-   editar estados directamente en el mapa de cuadros 10x10 y comparar pruebas.
-"""
+from __future__ import annotations
 
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
-import os
-import socket
 import threading
-from urllib.parse import urlparse
 import webbrowser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
-from modelo_sir import SimulacionSIR
+from backend.experimentos import (
+    ejecutar_pruebas_comparativas_sir,
+    ejecutar_pruebas_comparativas_tumor,
+)
+from backend.modelo_sir import SimulacionSIRAC
+from backend.modelo_tumor import SimulacionTumorAC
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
-RESULTADOS_DIR = os.path.join(BASE_DIR, "resultados")
+BASE_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = BASE_DIR / "frontend"
 
 
-def _crear_simulacion_desde_datos(datos: dict) -> SimulacionSIR:
-    umbral = int(datos.get("umbral", 2))
-    if umbral not in (2, 3):
-        umbral = 2
+def _parsear_semilla(valor: Any) -> Optional[int]:
+    if valor is None or valor == "":
+        return None
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return None
 
-    distribucion = datos.get("distribucion", "aleatoria")
-    if distribucion not in ("aleatoria", "cluster"):
-        distribucion = "aleatoria"
 
-    posicion_cluster = datos.get("posicion_cluster", "centro")
-    if posicion_cluster not in ("centro", "esquina"):
-        posicion_cluster = "centro"
+def _parsear_bool(valor: Any, defecto: bool = False) -> bool:
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, str):
+        return valor.lower() in ("1", "true", "si", "sí", "yes", "on")
+    if isinstance(valor, (int, float)):
+        return bool(valor)
+    return defecto
 
-    infectados_iniciales = int(datos.get("infectados_iniciales", 10))
-    infectados_iniciales = max(1, min(infectados_iniciales, 100))
 
-    semilla_raw = datos.get("semilla", 42)
-    semilla = int(semilla_raw) if semilla_raw not in (None, "", "null") else None
-
-    return SimulacionSIR(
-        filas=10,
-        columnas=10,
-        umbral=umbral,
-        duracion_infeccion=2,
-        distribucion=distribucion,
-        posicion_cluster=posicion_cluster,
-        infectados_iniciales=infectados_iniciales,
-        semilla=semilla,
+class ManejadorSimulacion(SimpleHTTPRequestHandler):
+    sim_sir = SimulacionSIRAC(
+        umbral=2,
+        distribucion="aleatoria",
+        posicion_cluster="centro",
+        infectados_iniciales=10,
+        semilla=42,
+    )
+    sim_tumor = SimulacionTumorAC(
+        umbral_proliferacion=2,
+        distribucion_tumor="cluster",
+        posicion_tumor="centro",
+        tumor_inicial=10,
+        inmunes_iniciales=15,
+        vida_inmune=5,
+        estrategia_movimiento_inmune="perseguir_tumor",
+        generaciones_tumor_a_necrotico=0,
+        semilla=42,
     )
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, directory=str(FRONTEND_DIR), **kwargs)
 
-SIMULACION = _crear_simulacion_desde_datos(
-    {
-        "umbral": 2,
-        "distribucion": "aleatoria",
-        "posicion_cluster": "centro",
-        "infectados_iniciales": 10,
-        "semilla": 42,
-    }
-)
+    def _motor_actual(self, data: Optional[Dict[str, Any]] = None) -> Any:
+        caso = (data or {}).get("caso")
+        if caso == "tumor":
+            return self.sim_tumor
+        return self.sim_sir
 
-
-def _ejecutar_bateria_pruebas(generaciones: int = 15, semilla: int | None = 42, posicion_cluster: str = "centro") -> dict:
-    """Ejecuta los escenarios clave del Caso de Estudio 1 y devuelve métricas comparativas."""
-    escenarios = [
-        {
-            "id": "exp1",
-            "nombre": "Estudio 1: Umbral = 2 · Aleatoria (10 I)",
-            "umbral": 2,
-            "distribucion": "aleatoria",
-            "posicion_cluster": posicion_cluster,
-        },
-        {
-            "id": "exp2",
-            "nombre": "Estudio 2: Umbral = 3 · Aleatoria (10 I)",
-            "umbral": 3,
-            "distribucion": "aleatoria",
-            "posicion_cluster": posicion_cluster,
-        },
-        {
-            "id": "exp3_u2",
-            "nombre": f"Estudio 3a: Umbral = 2 · Clúster {posicion_cluster}",
-            "umbral": 2,
-            "distribucion": "cluster",
-            "posicion_cluster": posicion_cluster,
-        },
-        {
-            "id": "exp3_u3",
-            "nombre": f"Estudio 3b: Umbral = 3 · Clúster {posicion_cluster}",
-            "umbral": 3,
-            "distribucion": "cluster",
-            "posicion_cluster": posicion_cluster,
-        },
-    ]
-
-    resultados = []
-    for esc in escenarios:
-        sim = SimulacionSIR(
-            filas=10,
-            columnas=10,
-            umbral=esc["umbral"],
-            duracion_infeccion=2,
-            distribucion=esc["distribucion"],
-            posicion_cluster=esc["posicion_cluster"],
-            infectados_iniciales=10,
-            semilla=semilla,
-        )
-        sim.simular_hasta(generaciones)
-        estado = sim.obtener_estado()
-        pico_i = max(item["I"] for item in estado["historial"])
-        gen_pico = next(item["generacion"] for item in estado["historial"] if item["I"] == pico_i)
-
-        gens_clave = sorted({0, min(5, generaciones), generaciones})
-        snapshots_clave = [
-            estado["snapshots"][g] for g in gens_clave if g < len(estado["snapshots"])
-        ]
-
-        resultados.append(
-            {
-                "id": esc["id"],
-                "nombre": esc["nombre"],
-                "umbral": esc["umbral"],
-                "distribucion": esc["distribucion"],
-                "posicion_cluster": esc["posicion_cluster"],
-                "generaciones_simuladas": generaciones,
-                "pico_infectados": pico_i,
-                "generacion_pico": gen_pico,
-                "conteos_finales": estado["conteos"],
-                "historial": estado["historial"],
-                "snapshots_clave": snapshots_clave,
-            }
-        )
-
-    return {
-        "semilla": semilla,
-        "generaciones": generaciones,
-        "escenarios": resultados,
-    }
-
-
-class SIRHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=FRONTEND_DIR, **kwargs)
-
-    def log_message(self, format: str, *args) -> None:
-        return
-
-    def _enviar_json(self, payload: dict, status: int = 200) -> None:
-        cuerpo = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    def _enviar_json(self, payload: Dict[str, Any], status: int = 200) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(cuerpo)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(cuerpo)
+        self.wfile.write(raw)
 
-    def _leer_cuerpo_json(self) -> dict:
-        longitud = int(self.headers.get("Content-Length", 0))
-        if longitud == 0:
+    def _leer_json(self) -> Dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0:
             return {}
-        raw = self.rfile.read(longitud)
-        return json.loads(raw.decode("utf-8"))
-
-    def do_OPTIONS(self) -> None:
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.end_headers()
+        body = self.rfile.read(length).decode("utf-8")
+        if not body.strip():
+            return {}
+        return json.loads(body)
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/estado":
-            self._enviar_json(SIMULACION.obtener_estado())
+            query = parsed.query or ""
+            if "caso=tumor" in query:
+                self._enviar_json(self.sim_tumor.a_dict())
+            else:
+                self._enviar_json(self.sim_sir.a_dict())
             return
         if parsed.path == "/":
             self.path = "/index.html"
-        return super().do_GET()
+        super().do_GET()
 
     def do_POST(self) -> None:
-        global SIMULACION
         parsed = urlparse(self.path)
-        datos = self._leer_cuerpo_json()
-
-        if parsed.path == "/api/configurar":
-            SIMULACION = _crear_simulacion_desde_datos(datos)
-            self._enviar_json(SIMULACION.obtener_estado())
+        try:
+            data = self._leer_json()
+        except json.JSONDecodeError:
+            self._enviar_json({"error": "JSON inválido"}, status=400)
             return
 
-        if parsed.path == "/api/actualizar_grilla":
-            grilla = datos.get("grilla", [])
-            reiniciar_reloj = bool(datos.get("reiniciar_reloj", False))
-            if "umbral" in datos:
-                u = int(datos["umbral"])
-                if u in (2, 3):
-                    SIMULACION.umbral = u
-            try:
-                estado = SIMULACION.establecer_grilla_manual(grilla, reiniciar_reloj=reiniciar_reloj)
-                self._enviar_json(estado)
-            except ValueError as exc:
-                self._enviar_json({"error": str(exc)}, status=400)
+        caso = data.get("caso", "sir")
+
+        if parsed.path == "/api/configurar":
+            if caso == "tumor":
+                semilla_raw = data.get("semilla", "")
+                semilla = _parsear_semilla(semilla_raw)
+                mantener = str(semilla_raw).strip() == ""
+                self.sim_tumor.configurar(
+                    umbral_proliferacion=data.get("umbral_proliferacion", data.get("umbral", 2)),
+                    distribucion_tumor=data.get("distribucion_tumor", data.get("distribucion", "cluster")),
+                    posicion_tumor=data.get("posicion_tumor", data.get("posicion_cluster", "centro")),
+                    tumor_inicial=data.get("tumor_inicial", data.get("infectados_iniciales", 10)),
+                    inmunes_iniciales=data.get("inmunes_iniciales", 15),
+                    vida_inmune=data.get("vida_inmune", 5),
+                    muerte_tras_combate=_parsear_bool(data.get("muerte_tras_combate"), False),
+                    destino_muerte_inmune=data.get("destino_muerte_inmune", "sano"),
+                    estrategia_movimiento_inmune=data.get("estrategia_movimiento_inmune", "perseguir_tumor"),
+                    generaciones_tumor_a_necrotico=data.get("generaciones_tumor_a_necrotico", 0),
+                    semilla=semilla,
+                    mantener_semilla_si_vacia=mantener,
+                )
+                self._enviar_json(self.sim_tumor.a_dict())
+            else:
+                semilla_raw = data.get("semilla", "")
+                semilla = _parsear_semilla(semilla_raw)
+                mantener = str(semilla_raw).strip() == ""
+                self.sim_sir.configurar(
+                    umbral=data.get("umbral", 2),
+                    distribucion=data.get("distribucion", "aleatoria"),
+                    posicion_cluster=data.get("posicion_cluster", "centro"),
+                    infectados_iniciales=data.get("infectados_iniciales", 10),
+                    duracion_infeccion=data.get("duracion_infeccion", 2),
+                    probabilidad_contagio=data.get("probabilidad_contagio", 1.0),
+                    recuperacion_automatica=_parsear_bool(data.get("recuperacion_automatica"), True),
+                    reinfeccion_habilitada=_parsear_bool(data.get("reinfeccion_habilitada"), False),
+                    semilla=semilla,
+                    mantener_semilla_si_vacia=mantener,
+                )
+                self._enviar_json(self.sim_sir.a_dict())
             return
 
         if parsed.path == "/api/paso":
-            self._enviar_json(SIMULACION.paso())
-            return
-
-        if parsed.path == "/api/reiniciar":
-            self._enviar_json(SIMULACION.reiniciar())
+            motor = self._motor_actual(data)
+            motor.paso()
+            self._enviar_json(motor.a_dict())
             return
 
         if parsed.path == "/api/ejecutar_lote":
-            generaciones = int(datos.get("generaciones", 15))
-            generaciones = max(1, min(generaciones, 100))
-            SIMULACION.reiniciar()
-            SIMULACION.simular_hasta(generaciones)
-            self._enviar_json(SIMULACION.obtener_estado())
+            motor = self._motor_actual(data)
+            gens = int(data.get("generaciones", 15))
+            motor.ejecutar_lote(gens)
+            self._enviar_json(motor.a_dict())
+            return
+
+        if parsed.path == "/api/reiniciar":
+            motor = self._motor_actual(data)
+            motor.reiniciar()
+            self._enviar_json(motor.a_dict())
+            return
+
+        if parsed.path == "/api/actualizar_grilla":
+            grilla = data.get("grilla")
+            if not isinstance(grilla, list) or len(grilla) != 10:
+                self._enviar_json({"error": "Grilla 10x10 inválida"}, status=400)
+                return
+            reiniciar_reloj = _parsear_bool(data.get("reiniciar_reloj"), True)
+            if caso == "tumor":
+                self.sim_tumor.actualizar_grilla_manual(
+                    grilla,
+                    reiniciar_reloj=reiniciar_reloj,
+                    umbral_proliferacion=data.get("umbral_proliferacion", data.get("umbral")),
+                    vida_inmune=data.get("vida_inmune"),
+                    muerte_tras_combate=data.get("muerte_tras_combate"),
+                    destino_muerte_inmune=data.get("destino_muerte_inmune"),
+                    estrategia_movimiento_inmune=data.get("estrategia_movimiento_inmune"),
+                    generaciones_tumor_a_necrotico=data.get("generaciones_tumor_a_necrotico"),
+                )
+                self._enviar_json(self.sim_tumor.a_dict())
+            else:
+                self.sim_sir.actualizar_grilla_manual(
+                    grilla,
+                    reiniciar_reloj=reiniciar_reloj,
+                    umbral=data.get("umbral"),
+                    duracion_infeccion=data.get("duracion_infeccion"),
+                    probabilidad_contagio=data.get("probabilidad_contagio"),
+                    recuperacion_automatica=data.get("recuperacion_automatica"),
+                    reinfeccion_habilitada=data.get("reinfeccion_habilitada"),
+                )
+                self._enviar_json(self.sim_sir.a_dict())
             return
 
         if parsed.path == "/api/pruebas_comparativas":
-            generaciones = int(datos.get("generaciones", 15))
-            generaciones = max(1, min(generaciones, 100))
-            semilla_raw = datos.get("semilla", 42)
-            semilla = int(semilla_raw) if semilla_raw not in (None, "", "null") else None
-            posicion_cluster = datos.get("posicion_cluster", "centro")
-            if posicion_cluster not in ("centro", "esquina"):
-                posicion_cluster = "centro"
-
-            reporte = _ejecutar_bateria_pruebas(
-                generaciones=generaciones,
-                semilla=semilla,
-                posicion_cluster=posicion_cluster,
-            )
-
-            os.makedirs(RESULTADOS_DIR, exist_ok=True)
-            with open(os.path.join(RESULTADOS_DIR, "ultimo_reporte_pruebas.json"), "w", encoding="utf-8") as f:
-                json.dump(reporte, f, indent=2, ensure_ascii=False)
-
+            gens = int(data.get("generaciones", 15))
+            semilla = _parsear_semilla(data.get("semilla", 42))
+            if caso == "tumor":
+                reporte = ejecutar_pruebas_comparativas_tumor(
+                    generaciones=gens,
+                    semilla=semilla if semilla is not None else 42,
+                    umbral_proliferacion=int(data.get("umbral_proliferacion", 2)),
+                    vida_inmune=int(data.get("vida_inmune", 5)),
+                    muerte_tras_combate=_parsear_bool(data.get("muerte_tras_combate"), False),
+                    destino_muerte_inmune=data.get("destino_muerte_inmune", "sano"),
+                )
+            else:
+                pos = data.get("posicion_cluster", "centro")
+                if pos not in ("centro", "esquina"):
+                    pos = "centro"
+                reporte = ejecutar_pruebas_comparativas_sir(
+                    generaciones=gens,
+                    semilla=semilla if semilla is not None else 42,
+                    posicion_cluster=pos,
+                    duracion_infeccion=int(data.get("duracion_infeccion", 2)),
+                    probabilidad_contagio=float(data.get("probabilidad_contagio", 1.0)),
+                    recuperacion_automatica=_parsear_bool(data.get("recuperacion_automatica"), True),
+                    reinfeccion_habilitada=_parsear_bool(data.get("reinfeccion_habilitada"), False),
+                )
             self._enviar_json(reporte)
             return
 
         self._enviar_json({"error": "Ruta no encontrada"}, status=404)
 
-
-def _buscar_puerto_disponible(host: str, puerto_preferido: int = 8000) -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        try:
-            s.bind((host, puerto_preferido))
-            return puerto_preferido
-        except OSError:
-            s.bind((host, 0))
-            return s.getsockname()[1]
+    def log_message(self, format: str, *args: Any) -> None:
+        return
 
 
-def iniciar_app(host: str = "127.0.0.1", puerto_preferido: int = 8000, abrir_navegador: bool = True) -> None:
-    puerto = _buscar_puerto_disponible(host, puerto_preferido)
-    url = f"http://{host}:{puerto}"
-    servidor = ThreadingHTTPServer((host, puerto), SIRHandler)
+def iniciar_servidor(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
+    servidor = ThreadingHTTPServer((host, port), ManejadorSimulacion)
+    return servidor
 
-    print("=======================================================")
-    print(" Aplicación de Simulación SIR (Autómata Celular)")
-    print(f" URL activa: {url}")
-    print(" Cierra esta ventana o presiona Ctrl+C para salir.")
-    print("=======================================================")
 
+def iniciar_app(host: str = "127.0.0.1", port: int = 8000, abrir_navegador: bool = True) -> None:
+    servidor = iniciar_servidor(host=host, port=port)
+    url = f"http://{host}:{port}"
+    print(f"Servidor iniciado en {url}")
     if abrir_navegador:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
-
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:
-        print("\nAplicación detenida.")
+        print("\nServidor detenido.")
     finally:
         servidor.server_close()
-
-
-if __name__ == "__main__":
-    iniciar_app()

@@ -1,0 +1,39 @@
+# Entornos virtuales y cache de Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+venv/
+.venv/
+env/
+.env
+.env.*
+
+# Archivos temporales, borradores o paquetes comprimidos
+*.tmp
+*.bak
+*.log
+*.swp
+*~
+*_old.*
+*_backup.*
+*_draft.*
+*_test.*
+*_prueba*
+simulacion_sir_app-v*.zip
+*.zip
+
+# Archivos de sistema operativo y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace

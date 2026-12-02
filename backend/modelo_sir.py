@@ -1,18 +1,16 @@
-"""
-Módulo central del Autómata Celular (AC) para el Modelo SIR (Caso de Estudio 1).
-Cuadrícula 2D de 10x10 con condiciones de borde absorbentes (muertas) y vecindad de Moore.
-"""
+from __future__ import annotations
 
-from typing import Dict, List, Tuple
 import random
+from typing import Dict, List, Optional, Tuple
 
 
-class SimulacionSIR:
-    """
+class SimulacionSIRAC:
+    """Autómata Celular 10x10 para propagación epidémica (Modelo SIR).
+
     Estados:
-        0 -> S (Susceptible)
-        1 -> I (Infectado)
-        2 -> R (Recuperado)
+      0: Susceptible (S)
+      1: Infectado (I)
+      2: Recuperado / Inmune (R)
     """
 
     S = 0
@@ -24,212 +22,220 @@ class SimulacionSIR:
         filas: int = 10,
         columnas: int = 10,
         umbral: int = 2,
-        duracion_infeccion: int = 2,
         distribucion: str = "aleatoria",
         posicion_cluster: str = "centro",
         infectados_iniciales: int = 10,
-        semilla: int | None = None,
+        duracion_infeccion: int = 2,
+        probabilidad_contagio: float = 1.0,
+        recuperacion_automatica: bool = True,
+        reinfeccion_habilitada: bool = False,
+        semilla: Optional[int] = 42,
     ) -> None:
-        if semilla is not None:
-            random.seed(semilla)
-
         self.filas = filas
         self.columnas = columnas
-        self.total_celdas = filas * columnas
-        self.umbral = umbral
-        self.duracion_infeccion = duracion_infeccion
-        self.distribucion = distribucion
-        self.posicion_cluster = posicion_cluster
-        self.infectados_iniciales = min(max(0, infectados_iniciales), self.total_celdas)
-
-        self.generacion = 0
-        self.estados: List[List[int]] = []
-        self.tiempo_infeccion: List[List[int]] = []
-        self.historial: List[Dict[str, int]] = []
-        self.snapshots: List[Dict] = []
-
+        self.umbral = max(1, min(8, int(umbral)))
+        self.distribucion = distribucion if distribucion in ("aleatoria", "cluster") else "aleatoria"
+        self.posicion_cluster = posicion_cluster if posicion_cluster in ("centro", "esquina") else "centro"
+        self.infectados_iniciales = max(0, min(100, int(infectados_iniciales)))
+        self.duracion_infeccion = max(1, min(20, int(duracion_infeccion)))
+        self.probabilidad_contagio = max(0.0, min(1.0, float(probabilidad_contagio)))
+        self.recuperacion_automatica = bool(recuperacion_automatica)
+        self.reinfeccion_habilitada = bool(reinfeccion_habilitada)
+        self.semilla = semilla
+        self._rng = random.Random(semilla)
         self.reiniciar()
 
-    def reiniciar(self) -> Dict:
-        """Inicializa la cuadrícula 10x10 con estados S (0), I (1) y R (2)."""
+    def reiniciar(self) -> None:
+        self._rng = random.Random(self.semilla)
         self.generacion = 0
-        self.estados = [[self.S for _ in range(self.columnas)] for _ in range(self.filas)]
-        self.tiempo_infeccion = [[0 for _ in range(self.columnas)] for _ in range(self.filas)]
-        self.historial = []
-        self.snapshots = []
+        self.grilla: List[List[int]] = [
+            [self.S for _ in range(self.columnas)] for _ in range(self.filas)
+        ]
+        self.tiempos: List[List[int]] = [
+            [0 for _ in range(self.columnas)] for _ in range(self.filas)
+        ]
 
-        coords_infectados = self._seleccionar_coords_iniciales()
-        for r, c in coords_infectados:
-            self.estados[r][c] = self.I
-            self.tiempo_infeccion[r][c] = 0
+        coords = [(r, c) for r in range(self.filas) for c in range(self.columnas)]
+        if self.distribucion == "cluster":
+            objetivo = (0.0, 0.0) if self.posicion_cluster == "esquina" else ((self.filas - 1) / 2.0, (self.columnas - 1) / 2.0)
+            coords.sort(key=lambda rc: ((rc[0] - objetivo[0]) ** 2 + (rc[1] - objetivo[1]) ** 2, rc[0], rc[1]))
+            elegidos = coords[: self.infectados_iniciales]
+        else:
+            copia = list(coords)
+            self._rng.shuffle(copia)
+            elegidos = copia[: self.infectados_iniciales]
 
-        self._registrar_generacion()
-        return self.obtener_estado()
+        for r, c in elegidos:
+            self.grilla[r][c] = self.I
+            self.tiempos[r][c] = 0
 
-    def establecer_grilla_manual(self, nueva_grilla: List[List[int]], reiniciar_reloj: bool = False) -> Dict:
-        """
-        Actualiza el mapa de cuadros manualmente desde el sistema y sincroniza el historial
-        de la generación actual para mantener coherencia en gráficos y tablas.
-        """
-        if len(nueva_grilla) != self.filas or any(len(row) != self.columnas for row in nueva_grilla):
-            raise ValueError("La cuadrícula debe tener dimensiones 10x10.")
+        self.historial: List[Dict[str, int]] = [{"generacion": 0, **self.conteos()}]
+        self.snapshots: List[Dict[str, object]] = [self._snapshot_ligero()]
+
+    def configurar(
+        self,
+        umbral: Optional[int] = None,
+        distribucion: Optional[str] = None,
+        posicion_cluster: Optional[str] = None,
+        infectados_iniciales: Optional[int] = None,
+        duracion_infeccion: Optional[int] = None,
+        probabilidad_contagio: Optional[float] = None,
+        recuperacion_automatica: Optional[bool] = None,
+        reinfeccion_habilitada: Optional[bool] = None,
+        semilla: Optional[int] = None,
+        mantener_semilla_si_vacia: bool = False,
+    ) -> None:
+        if umbral is not None:
+            self.umbral = max(1, min(8, int(umbral)))
+        if distribucion in ("aleatoria", "cluster"):
+            self.distribucion = distribucion
+        if posicion_cluster in ("centro", "esquina"):
+            self.posicion_cluster = posicion_cluster
+        if infectados_iniciales is not None:
+            self.infectados_iniciales = max(0, min(100, int(infectados_iniciales)))
+        if duracion_infeccion is not None:
+            self.duracion_infeccion = max(1, min(20, int(duracion_infeccion)))
+        if probabilidad_contagio is not None:
+            self.probabilidad_contagio = max(0.0, min(1.0, float(probabilidad_contagio)))
+        if recuperacion_automatica is not None:
+            self.recuperacion_automatica = bool(recuperacion_automatica)
+        if reinfeccion_habilitada is not None:
+            self.reinfeccion_habilitada = bool(reinfeccion_habilitada)
+        if not mantener_semilla_si_vacia or semilla is not None:
+            self.semilla = semilla
+        self.reiniciar()
+
+    def actualizar_grilla_manual(
+        self,
+        nueva_grilla: List[List[int]],
+        reiniciar_reloj: bool = True,
+        umbral: Optional[int] = None,
+        duracion_infeccion: Optional[int] = None,
+        probabilidad_contagio: Optional[float] = None,
+        recuperacion_automatica: Optional[bool] = None,
+        reinfeccion_habilitada: Optional[bool] = None,
+    ) -> None:
+        if umbral is not None:
+            self.umbral = max(1, min(8, int(umbral)))
+        if duracion_infeccion is not None:
+            self.duracion_infeccion = max(1, min(20, int(duracion_infeccion)))
+        if probabilidad_contagio is not None:
+            self.probabilidad_contagio = max(0.0, min(1.0, float(probabilidad_contagio)))
+        if recuperacion_automatica is not None:
+            self.recuperacion_automatica = bool(recuperacion_automatica)
+        if reinfeccion_habilitada is not None:
+            self.reinfeccion_habilitada = bool(reinfeccion_habilitada)
 
         for r in range(self.filas):
             for c in range(self.columnas):
                 val = int(nueva_grilla[r][c])
-                if val not in (self.S, self.I, self.R):
-                    val = self.S
-                estado_previo = self.estados[r][c] if self.estados else self.S
-                self.estados[r][c] = val
-                if val == self.I:
-                    if reiniciar_reloj or estado_previo != self.I:
-                        self.tiempo_infeccion[r][c] = 0
-                else:
-                    self.tiempo_infeccion[r][c] = 0
+                self.grilla[r][c] = val if val in (self.S, self.I, self.R) else self.S
+                self.tiempos[r][c] = 0
 
+        cnt = self.conteos()
         if reiniciar_reloj:
             self.generacion = 0
-            self.historial = []
-            self.snapshots = []
-            self._registrar_generacion()
+            self.historial = [{"generacion": 0, **cnt}]
+            self.snapshots = [self._snapshot_ligero()]
         else:
-            conteos = self._conteos_actuales()
             if self.historial:
-                self.historial[-1] = {
-                    "generacion": self.generacion,
-                    "S": conteos["S"],
-                    "I": conteos["I"],
-                    "R": conteos["R"],
-                }
+                self.historial[-1] = {"generacion": self.generacion, **cnt}
             if self.snapshots:
-                self.snapshots[-1] = {
-                    "generacion": self.generacion,
-                    "conteos": conteos,
-                    "grilla": [row[:] for row in self.estados],
-                    "tiempos": [row[:] for row in self.tiempo_infeccion],
-                }
+                self.snapshots[-1] = self._snapshot_ligero()
 
-        return self.obtener_estado()
-
-    def _seleccionar_coords_iniciales(self) -> List[Tuple[int, int]]:
-        """Selecciona las coordenadas iniciales de infectados según distribución aleatoria o clúster."""
-        todas_coords = [(r, c) for r in range(self.filas) for c in range(self.columnas)]
-
-        if self.distribucion == "cluster":
-            if self.posicion_cluster == "esquina":
-                objetivo = (0, 0)
-            else:
-                objetivo = ((self.filas - 1) / 2.0, (self.columnas - 1) / 2.0)
-
-            ordenadas = sorted(
-                todas_coords,
-                key=lambda rc: ((rc[0] - objetivo[0]) ** 2 + (rc[1] - objetivo[1]) ** 2, rc[0], rc[1]),
-            )
-            return ordenadas[: self.infectados_iniciales]
-
-        return random.sample(todas_coords, self.infectados_iniciales)
-
-    def contar_vecinos_infectados(self, fila: int, col: int) -> int:
-        """
-        Cuenta vecinos en estado I (1) usando vecindad de Moore (8 direcciones).
-        Condiciones de borde absorbentes/muertas: fuera de [0, filas) y [0, columnas) no se evalúa.
-        """
-        infectados = 0
+    def vecinos_moore(self, r: int, c: int) -> List[Tuple[int, int]]:
+        out: List[Tuple[int, int]] = []
         for dr in (-1, 0, 1):
             for dc in (-1, 0, 1):
                 if dr == 0 and dc == 0:
                     continue
-                nr, nc = fila + dr, col + dc
+                nr, nc = r + dr, c + dc
                 if 0 <= nr < self.filas and 0 <= nc < self.columnas:
-                    if self.estados[nr][nc] == self.I:
-                        infectados += 1
-        return infectados
+                    out.append((nr, nc))
+        return out
 
-    def paso(self) -> Dict:
-        """
-        Avanza una generación (tick) de forma síncrona aplicando Reglas 1, 2 y 3.
-        """
-        nuevos_estados = [[self.S for _ in range(self.columnas)] for _ in range(self.filas)]
-        nuevos_tiempos = [[0 for _ in range(self.columnas)] for _ in range(self.filas)]
+    def contar_vecinos_infectados(self, r: int, c: int) -> int:
+        return sum(1 for nr, nc in self.vecinos_moore(r, c) if self.grilla[nr][nc] == self.I)
+
+    def paso(self) -> None:
+        siguiente: List[List[int]] = [[self.S for _ in range(self.columnas)] for _ in range(self.filas)]
+        siguiente_tiempos: List[List[int]] = [[0 for _ in range(self.columnas)] for _ in range(self.filas)]
 
         for r in range(self.filas):
             for c in range(self.columnas):
-                estado_actual = self.estados[r][c]
-                tiempo_actual = self.tiempo_infeccion[r][c]
+                estado = self.grilla[r][c]
+                t = self.tiempos[r][c]
+                vecinos_i = self.contar_vecinos_infectados(r, c)
 
-                if estado_actual == self.S:
-                    vecinos_i = self.contar_vecinos_infectados(r, c)
-                    if vecinos_i >= self.umbral:
-                        nuevos_estados[r][c] = self.I
-                        nuevos_tiempos[r][c] = 0
+                if estado == self.S:
+                    if vecinos_i >= self.umbral and self._rng.random() <= self.probabilidad_contagio:
+                        siguiente[r][c] = self.I
+                        siguiente_tiempos[r][c] = 0
                     else:
-                        nuevos_estados[r][c] = self.S
-                        nuevos_tiempos[r][c] = 0
-
-                elif estado_actual == self.I:
-                    if tiempo_actual < self.duracion_infeccion - 1:
-                        nuevos_estados[r][c] = self.I
-                        nuevos_tiempos[r][c] = tiempo_actual + 1
+                        siguiente[r][c] = self.S
+                elif estado == self.I:
+                    if not self.recuperacion_automatica or (t + 1) < self.duracion_infeccion:
+                        siguiente[r][c] = self.I
+                        siguiente_tiempos[r][c] = t + 1
                     else:
-                        nuevos_estados[r][c] = self.R
-                        nuevos_tiempos[r][c] = 0
+                        siguiente[r][c] = self.R
+                else:
+                    if self.reinfeccion_habilitada and vecinos_i >= self.umbral and self._rng.random() <= (self.probabilidad_contagio * 0.5):
+                        siguiente[r][c] = self.I
+                        siguiente_tiempos[r][c] = 0
+                    else:
+                        siguiente[r][c] = self.R
 
-                elif estado_actual == self.R:
-                    nuevos_estados[r][c] = self.R
-                    nuevos_tiempos[r][c] = 0
-
-        self.estados = nuevos_estados
-        self.tiempo_infeccion = nuevos_tiempos
+        self.grilla = siguiente
+        self.tiempos = siguiente_tiempos
         self.generacion += 1
-        self._registrar_generacion()
-        return self.obtener_estado()
+        self.historial.append({"generacion": self.generacion, **self.conteos()})
+        self.snapshots.append(self._snapshot_ligero())
 
-    def simular_hasta(self, generaciones: int = 15) -> List[Dict]:
-        """Ejecuta la simulación desde la generación actual hasta alcanzar `generaciones`."""
-        while self.generacion < generaciones:
+    def ejecutar_lote(self, generaciones: int = 15) -> None:
+        objetivo = max(0, int(generaciones))
+        while self.generacion < objetivo:
             self.paso()
-        return self.historial
 
-    def _conteos_actuales(self) -> Dict[str, int]:
-        s_count = sum(1 for row in self.estados for val in row if val == self.S)
-        i_count = sum(1 for row in self.estados for val in row if val == self.I)
-        r_count = sum(1 for row in self.estados for val in row if val == self.R)
-        return {"S": s_count, "I": i_count, "R": r_count}
+    def conteos(self) -> Dict[str, int]:
+        s = i = r_cnt = 0
+        for r in range(self.filas):
+            for c in range(self.columnas):
+                v = self.grilla[r][c]
+                if v == self.S:
+                    s += 1
+                elif v == self.I:
+                    i += 1
+                elif v == self.R:
+                    r_cnt += 1
+        return {"S": s, "I": i, "R": r_cnt}
 
-    def _registrar_generacion(self) -> None:
-        conteos = self._conteos_actuales()
-        self.historial.append(
-            {
-                "generacion": self.generacion,
-                "S": conteos["S"],
-                "I": conteos["I"],
-                "R": conteos["R"],
-            }
-        )
-        self.snapshots.append(
-            {
-                "generacion": self.generacion,
-                "conteos": conteos,
-                "grilla": [row[:] for row in self.estados],
-                "tiempos": [row[:] for row in self.tiempo_infeccion],
-            }
-        )
-
-    def obtener_estado(self) -> Dict:
-        """Devuelve el snapshot completo de la generación actual."""
-        conteos = self._conteos_actuales()
+    def _snapshot_ligero(self) -> Dict[str, object]:
         return {
+            "generacion": self.generacion,
+            "conteos": self.conteos(),
+            "grilla": [fila[:] for fila in self.grilla],
+            "tiempos": [fila[:] for fila in self.tiempos],
+        }
+
+    def a_dict(self) -> Dict[str, object]:
+        return {
+            "caso": "sir",
             "generacion": self.generacion,
             "filas": self.filas,
             "columnas": self.columnas,
             "umbral": self.umbral,
-            "duracion_infeccion": self.duracion_infeccion,
             "distribucion": self.distribucion,
             "posicion_cluster": self.posicion_cluster,
             "infectados_iniciales": self.infectados_iniciales,
-            "conteos": conteos,
-            "grilla": self.estados,
-            "tiempos": self.tiempo_infeccion,
+            "duracion_infeccion": self.duracion_infeccion,
+            "probabilidad_contagio": self.probabilidad_contagio,
+            "recuperacion_automatica": self.recuperacion_automatica,
+            "reinfeccion_habilitada": self.reinfeccion_habilitada,
+            "semilla": self.semilla,
+            "conteos": self.conteos(),
+            "grilla": [fila[:] for fila in self.grilla],
+            "tiempos": [fila[:] for fila in self.tiempos],
             "historial": self.historial,
             "snapshots": self.snapshots,
         }
