@@ -47,14 +47,3 @@ python app.py
 * **Comparación entre Escenario 1 y Escenario 2:** contrasta métricas clave, tablas de **Pico Máximo por Escenario** y **Composición Final por Escenario**, y gráficas comparativas de curva principal y barras agrupadas.
 
 ---
-
-## Flujo de trabajo con Git
-
-Para evitar subir archivos temporales, cachés o entornos locales, incluye un `.gitignore` adecuado antes de confirmar cambios:
-
-```bash
-git status
-git add .
-git commit -m "docs: agregar README del laboratorio de autómatas celulares"
-git push
-```
