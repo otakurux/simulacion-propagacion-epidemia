@@ -236,12 +236,17 @@ def iniciar_servidor(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTP
     return servidor
 
 
-def iniciar_app(host: str = "127.0.0.1", port: int = 8000, abrir_navegador: bool = True) -> None:
+def iniciar_app(host: str = "0.0.0.0", port: int = 8000, abrir_navegador: bool = False) -> None:
     servidor = iniciar_servidor(host=host, port=port)
     url = f"http://{host}:{port}"
     print(f"Servidor iniciado en {url}")
     if abrir_navegador:
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+        def _abrir() -> None:
+            try:
+                webbrowser.open(url)
+            except Exception:
+                pass
+        threading.Timer(0.6, _abrir).start()
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:

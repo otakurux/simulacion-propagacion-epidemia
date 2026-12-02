@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -11,4 +12,7 @@ from backend.servidor import iniciar_app  # noqa: E402
 
 
 if __name__ == "__main__":
-    iniciar_app(host="127.0.0.1", port=8000, abrir_navegador=True)
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "8000"))
+    abrir = os.environ.get("ABRIR_NAVEGADOR", "0").lower() in ("1", "true", "yes")
+    iniciar_app(host=host, port=port, abrir_navegador=abrir)
